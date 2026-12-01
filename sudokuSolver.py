@@ -5,8 +5,9 @@ import argparse
 import math
 import random
 import re
-import sys
 from pathlib import Path
+
+from pysat.solvers import Glucose3
 
 
 SUPPORTED_SIZES = {4, 9, 16, 25}
@@ -86,7 +87,6 @@ class SudokuSolver:
         self.box_size = math.isqrt(size)
         if self.box_size * self.box_size != size:
             raise ValueError("the Sudoku size must have square subgrids")
-        self.full_mask = (1 << size) - 1
         self.units = []
         self.units.extend(
             [[row * size + column for column in range(size)] for row in range(size)]
@@ -107,128 +107,67 @@ class SudokuSolver:
                 )
 
     def solve(self, board, limit=2, randomized=False):
-        """Return up to `limit` solutions, using MRV and single propagation."""
-        sys.setrecursionlimit(max(sys.getrecursionlimit(), self.size * self.size * 4 + 100))
-        rows = [0] * self.size
-        columns = [0] * self.size
-        boxes = [0] * self.size
+        """Return up to `limit` solutions using the Glucose 3 SAT solver."""
+        if limit <= 0:
+            return []
 
-        for index, value in enumerate(board):
-            if value == 0:
-                continue
-            bit = 1 << (value - 1)
-            row, column = divmod(index, self.size)
-            box = (row // self.box_size) * self.box_size + column // self.box_size
-            if rows[row] & bit or columns[column] & bit or boxes[box] & bit:
+        for unit in self.units:
+            clues = [board[index] for index in unit if board[index]]
+            if len(clues) != len(set(clues)):
                 raise ValueError("the input grid contains conflicting clues")
-            rows[row] |= bit
-            columns[column] |= bit
-            boxes[box] |= bit
 
+        cell_order = list(range(self.size * self.size))
+        value_order = list(range(1, self.size + 1))
+        if randomized:
+            random.shuffle(cell_order)
+            random.shuffle(value_order)
+        cell_slots = {cell: slot for slot, cell in enumerate(cell_order)}
+        value_slots = {value: slot for slot, value in enumerate(value_order)}
+
+        def literal(cell, value):
+            return cell_slots[cell] * self.size + value_slots[value] + 1
+
+        solver = Glucose3()
         solutions = []
 
-        def place(index, bit, grid, row_masks, column_masks, box_masks):
-            row, column = divmod(index, self.size)
-            box = (row // self.box_size) * self.box_size + column // self.box_size
-            grid[index] = bit.bit_length()
-            row_masks[row] |= bit
-            column_masks[column] |= bit
-            box_masks[box] |= bit
+        try:
+            def add_exactly_one(literals):
+                solver.add_clause(literals)
+                for position, first in enumerate(literals):
+                    for second in literals[position + 1 :]:
+                        solver.add_clause([-first, -second])
 
-        def search(grid, row_masks, column_masks, box_masks):
-            if len(solutions) >= limit:
-                return
+            for cell in range(self.size * self.size):
+                add_exactly_one(
+                    [literal(cell, value) for value in range(1, self.size + 1)]
+                )
 
-            while True:
-                candidates = [0] * (self.size * self.size)
-                best_index = -1
-                best_mask = 0
-                forced = None
-
-                for index, value in enumerate(grid):
-                    if value:
-                        continue
-                    row, column = divmod(index, self.size)
-                    box = (row // self.box_size) * self.box_size + column // self.box_size
-                    mask = self.full_mask & ~(
-                        row_masks[row] | column_masks[column] | box_masks[box]
+            for unit in self.units:
+                for value in range(1, self.size + 1):
+                    add_exactly_one(
+                        [literal(cell, value) for cell in unit]
                     )
-                    if mask == 0:
-                        return
-                    candidates[index] = mask
-                    count = mask.bit_count()
-                    if count == 1:
-                        forced = (index, mask)
-                        break
-                    if best_index == -1 or count < best_mask.bit_count():
-                        best_index, best_mask = index, mask
 
-                if forced is None:
-                    for unit in self.units:
-                        used = 0
-                        for index in unit:
-                            if grid[index]:
-                                used |= 1 << (grid[index] - 1)
-                        missing = self.full_mask & ~used
-                        while missing:
-                            bit = missing & -missing
-                            missing -= bit
-                            possible = [
-                                index
-                                for index in unit
-                                if not grid[index] and candidates[index] & bit
-                            ]
-                            if not possible:
-                                return
-                            if len(possible) == 1:
-                                forced = (possible[0], bit)
-                                break
-                        if forced is not None:
+            for cell, value in enumerate(board):
+                if value:
+                    solver.add_clause([literal(cell, value)])
+
+            while len(solutions) < limit and solver.solve():
+                model = set(solver.get_model())
+                solution = []
+                blocking_clause = []
+                for cell in range(self.size * self.size):
+                    for value in range(1, self.size + 1):
+                        variable = literal(cell, value)
+                        if variable in model:
+                            solution.append(value)
+                            blocking_clause.append(-variable)
                             break
-
-                if forced is None:
-                    break
-                place(
-                    forced[0],
-                    forced[1],
-                    grid,
-                    row_masks,
-                    column_masks,
-                    box_masks,
-                )
-
-            if best_index == -1:
-                solutions.append(grid[:])
-                return
-
-            choices = []
-            mask = best_mask
-            while mask:
-                bit = mask & -mask
-                mask -= bit
-                choices.append(bit)
-            if randomized:
-                random.shuffle(choices)
-
-            for bit in choices:
-                next_grid = grid[:]
-                next_rows = row_masks[:]
-                next_columns = column_masks[:]
-                next_boxes = box_masks[:]
-                place(
-                    best_index,
-                    bit,
-                    next_grid,
-                    next_rows,
-                    next_columns,
-                    next_boxes,
-                )
-                search(next_grid, next_rows, next_columns, next_boxes)
-                if len(solutions) >= limit:
-                    return
-
-        search(board[:], rows, columns, boxes)
-        return solutions
+                solutions.append(solution)
+                solver.add_clause(blocking_clause)
+            return solutions
+        finally:
+            solver.delete()
 
 
 def has_no_local_singles(board, size):
