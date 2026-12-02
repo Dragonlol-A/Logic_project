@@ -233,9 +233,70 @@ condition.
 
 ## 8. Command-line interface
 
-The `Mode` enum and `OPTIONS` mapping associate command-line flags with
-operations. The script expects exactly two arguments after its name: an
-operation and either an input filename or a size.
+The [`Mode` enum](./template.py#L250) gives each operation a descriptive
+name. The [`OPTIONS` dictionary](./template.py#L259) translates the text flag
+typed by the user into one of those names:
+
+```python
+OPTIONS = {
+    "-s": Mode.SOLVE,
+    "-u": Mode.UNIQUE,
+    "-c": Mode.CREATE,
+    "-cm": Mode.CREATEMIN,
+    "-cf": Mode.CREATEFAIR,
+    "-cs": Mode.CREATESPARSE,
+    "-ch": Mode.CREATEHARD,
+}
+```
+
+The dictionary does not call any function itself. The script first checks
+that it received exactly two arguments after its name and that the first
+argument is a known flag. Then it evaluates:
+
+```python
+mode = OPTIONS[sys.argv[1]]
+```
+
+Here, `sys.argv[1]` is the operation flag and `sys.argv[2]` is its argument.
+For example, for `python template.py -cs 9`, the lookup returns
+`Mode.CREATESPARSE`. The command-line dispatch then checks `mode` and runs the
+matching function. This keeps command-line strings separate from the
+implementation branches.
+
+### What each operation runs
+
+- **`-s` / `Mode.SOLVE`:** Treats the second argument as an input filename,
+  reads it with [`sudoku_read`](./template.py#L14), and asks
+  [`sudoku_solutions`](./template.py#L66) for at most one solution. It prints
+  that grid, or `impossible sudoku` if there is no solution.
+- **`-u` / `Mode.UNIQUE`:** Reads the file in the same way, but asks for at
+  most two solutions. No solutions means the puzzle is impossible; one means
+  it is unique; two means it is not unique, and both are printed.
+- **`-c` / `Mode.CREATE`:** Converts the second argument to a size and calls
+  [`generate_unique_sudoku`](./template.py#L158) with its default options. It
+  creates a completed grid, then removes clues while preserving uniqueness,
+  stopping near the target clue count.
+- **`-cm` / `Mode.CREATEMIN`:** Calls
+  [`generate_missing_value_sudoku`](./template.py#L188). It starts with a
+  randomized completed grid and removes every occurrence of one value, so
+  exactly `size - 1` distinct values remain among the clues.
+- **`-cf` / `Mode.CREATEFAIR`:** Calls `generate_unique_sudoku` with
+  `randomized=True`. This shuffles variable ordering and clue-removal order
+  to add variety while maintaining a unique solution.
+- **`-cs` / `Mode.CREATESPARSE`:** Calls `generate_unique_sudoku` with both
+  `randomized=True` and `sparse=True`. It attempts to remove every clue while
+  preserving uniqueness, making each remaining clue necessary.
+- **`-ch` / `Mode.CREATEHARD`:** Calls
+  [`generate_hard_sudoku`](./template.py#L231), which searches for a unique
+  9 x 9 puzzle with no empty cell that has only one candidate based on its
+  row, column, and box. It reports an error for size 4 because that condition
+  cannot be met together with unique solvability.
+
+For generation operations, the second argument must be a size; for `-s` and
+`-u`, it must be a filename. The dispatch prints generated or solved grids to
+standard output using [`sudoku_print`](./template.py#L49).
+
+### Command examples
 
 | Command | Behavior |
 | --- | --- |
