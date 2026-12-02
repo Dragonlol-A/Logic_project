@@ -345,6 +345,19 @@ For the top-left 3 x 3 subgrid of a 9 x 9 board, the result is:
 [0, 1, 2, 9, 10, 11, 18, 19, 20]
 ```
 
+For a 4 x 4 board, `box_size` is `2`. `box_row` and `box_column` choose which
+2 x 2 subgrid to build, while the inner `row` and `column` loops choose a cell
+within that subgrid. For the top-left box, the formula produces:
+
+```text
+[0, 1, 4, 5]
+```
+
+After these loops, `units` contains groups of **cell indices**, not SAT
+variable IDs or constraints. A 4 x 4 board has 12 groups (4 rows, 4 columns,
+and 4 boxes), each containing 4 indices. In general, an `N x N` board has
+`3 * N` groups of `N` indices each.
+
 ## 11. Exactly one occurrence of each value in every unit
 
 ```python
@@ -352,6 +365,10 @@ for unit in units:
     for value in range(1, size + 1):
         add_exactly_one([variable(cell, value) for cell in unit])
 ```
+
+This is where those cell-index groups become SAT constraints: for each unit
+and each value, `variable(cell, value)` gets the SAT variable for that
+cell-value possibility.
 
 For every row, column, and subgrid, and for every possible value, this
 requires exactly one occurrence.

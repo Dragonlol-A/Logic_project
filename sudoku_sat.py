@@ -53,14 +53,14 @@ def _solve(grid, randomized):
                 [variable(cell, value) for value in range(1, size + 1)]
             )
 
-        units = []
-        units.extend(
+        units = [] 
+        units.extend( # creates a list of all the groups of cells that must contain each value exactly once.
             [[row * size + column for column in range(size)] for row in range(size)]
         )
-        units.extend(
+        units.extend( #creates a list of all the groups of cells that must contain each value exactly once.
             [[row * size + column for row in range(size)] for column in range(size)]
         )
-        for box_row in range(box_size):
+        for box_row in range(box_size):     # creates a list of all the groups of cells that must contain each value exactly once.(squares of the grid)
             for box_column in range(box_size):
                 units.append(
                     [
@@ -72,14 +72,14 @@ def _solve(grid, randomized):
                     ]
                 )
 
-        for unit in units:
-            for value in range(1, size + 1):
-                add_exactly_one([variable(cell, value) for cell in unit])
+        for unit in units: #For every group in units and every possible value, 
+            for value in range(1, size + 1): #it requires that exactly one cell in that group contains that value. 
+                add_exactly_one([variable(cell, value) for cell in unit]) #For example, in a row, exactly one cell must contain 2.
 
-        for row in range(size):
+        for row in range(size): #it visits every cell in the grid.
             for column in range(size):
-                clue = grid[row][column]
-                if clue:
+                clue = grid[row][column] #If the cell is empty (0), it adds no rule for that cell, so the solver can determine its value.
+                if clue:   #If a cell has a clue, it tells the solver: “This cell must have this number.”
                     solver.add_clause([variable(row * size + column, clue)])
 
         if not solver.solve():
@@ -87,8 +87,8 @@ def _solve(grid, randomized):
 
         model = set(solver.get_model())
         solution = [[0] * size for _ in range(size)]
-        for row in range(size):
-            for column in range(size):
+        for row in range(size):    #builds the solution grid by checking which variables are true in the model returned by the solver.
+            for column in range(size): 
                 cell = row * size + column
                 for value in range(1, size + 1):
                     if variable(cell, value) in model:
